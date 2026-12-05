@@ -2,6 +2,8 @@
 terraform.tfvars
 *.auto.tfvars
 .env
+secrets.env
+secrets.ps1
 
 # Terraform の状態ファイルはローカルに保管してバックアップする。
 .terraform/

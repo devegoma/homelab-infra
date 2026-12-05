@@ -2,7 +2,13 @@
 
 Terraform で DNS 用 VM を作成する前に、この文書の入力値と権限をそろえる。構成の方針は [Proxmox の管理名に専用 DNS を使う](../adr/0001-proxmox-lan-dns.md) に従う。
 
-このリポジトリは公開している。LAN 内の IP アドレス、ノード名、API トークン、秘密鍵はリポジトリにコミットしない。入力値はローカルの `terraform.tfvars` に書き、秘密情報は環境変数で Terraform に渡す。どちらのファイルも `.gitignore` で除外している。
+このリポジトリは公開している。LAN 内の IP アドレス、ノード名、API トークン、秘密鍵はリポジトリにコミットしない。入力値はローカルの `terraform.tfvars` に書き、秘密情報は環境変数で Terraform に渡す。`terraform/dns-vm/` に次のテンプレートを置いている。コピー先のファイルは `.gitignore` で除外している。
+
+| テンプレート | コピー先 | 中身 |
+| --- | --- | --- |
+| `terraform.tfvars.example` | `terraform.tfvars` | ノード名、ストレージ、IP アドレスなどの入力値と、VM ログイン用の公開鍵 |
+| `secrets.env.example` | `secrets.env` | API トークンなどの環境変数（bash 用） |
+| `secrets.ps1.example` | `secrets.ps1` | API トークンなどの環境変数（PowerShell 7 用） |
 
 ## 1. Proxmox の構成を確認する
 
@@ -97,7 +103,7 @@ pveum user token add terraform@pve dns-vm --privsep 1
 pveum aclmod / -token 'terraform@pve!dns-vm' -role TerraformDnsVm
 ```
 
-`pveum user token add` が表示するシークレットは一度しか表示されない。ファイルに控えずに、「5. 秘密情報を Terraform に渡す」の手順でそのまま環境変数に入れる。
+`pveum user token add` が表示するシークレットは一度しか表示されない。表示されたらすぐに、「5. 秘密情報を Terraform に渡す」の手順で `secrets.env` または `secrets.ps1` に書く。
 
 ロールの権限は、イメージのダウンロード（`Datastore.AllocateTemplate`、`Sys.Audit`、`Sys.Modify`）、VM の作成と設定（`VM.*`）、ディスクの割り当て（`Datastore.*`）、ブリッジの参照（`SDN.Audit`、`SDN.Use`）に絞った。`bpg/proxmox` プロバイダーの文書にある例は権限が広く、Proxmox VE 9 でしか使えない権限も含むため使わない。実機に適用したときに権限不足の 403 エラーが出たら、エラーに示された権限だけを追加する。
 
@@ -114,6 +120,8 @@ pveum aclmod / -token 'terraform@pve!dns-vm' -role TerraformDnsVm
 ssh-keygen -t ed25519 -f ~/.ssh/proxmox-terraform -C proxmox-terraform
 ssh-keygen -t ed25519 -f ~/.ssh/dns-vm -C dns-vm
 ```
+
+`proxmox-terraform` にはパスフレーズを付け、ssh-agent に読み込ませて Terraform に渡す。`bpg/proxmox` プロバイダーは、環境変数 `PROXMOX_VE_SSH_PRIVATE_KEY` で渡したパスフレーズ付きの鍵を読めない。ssh-agent を使わずに環境変数で渡す場合だけ、パスフレーズを空にして作る。
 
 ### スニペット転送用のユーザーを Proxmox に作る
 
@@ -148,37 +156,43 @@ ssh -i ~/.ssh/proxmox-terraform terraform@<Proxmox ホストの管理用 IPv4 �
 
 ## 5. 秘密情報を Terraform に渡す
 
-API トークンとスニペット転送用の秘密鍵は、Terraform を実行するシェルの環境変数で渡す。ファイルやシェルの履歴に残さない。
-
-PowerShell 7 の場合:
-
-```powershell
-$env:PROXMOX_VE_ENDPOINT = "https://<Proxmox ホストの管理用 IPv4 アドレス>:8006/"
-$env:PROXMOX_VE_INSECURE = "true"   # 自己署名証明書のため。証明書の整備は初回検証後に扱う。
-$env:PROXMOX_VE_API_TOKEN = Read-Host -MaskInput "terraform@pve!dns-vm=<secret>"
-$env:PROXMOX_VE_SSH_USERNAME = "terraform"
-$env:PROXMOX_VE_SSH_PRIVATE_KEY = Get-Content -Raw "$HOME\.ssh\proxmox-terraform"
-```
+API トークンなどの秘密情報は、テンプレートからコピーしたファイルに書き、Terraform を実行するシェルで読み込んで環境変数として渡す。スニペット転送用の秘密鍵はファイルに書かず、ssh-agent から渡す。
 
 bash の場合:
 
 ```sh
-export PROXMOX_VE_ENDPOINT="https://<Proxmox ホストの管理用 IPv4 アドレス>:8006/"
-export PROXMOX_VE_INSECURE=true
-read -rsp 'terraform@pve!dns-vm=<secret>: ' PROXMOX_VE_API_TOKEN && export PROXMOX_VE_API_TOKEN
-export PROXMOX_VE_SSH_USERNAME=terraform
-export PROXMOX_VE_SSH_PRIVATE_KEY="$(cat ~/.ssh/proxmox-terraform)"
+cd terraform/dns-vm
+cp secrets.env.example secrets.env
+chmod 600 secrets.env
+# secrets.env の <...> を実際の値に置き換える
+
+eval "$(ssh-agent -s)"
+ssh-add ~/.ssh/proxmox-terraform
+. ./secrets.env
 ```
 
-`PROXMOX_VE_API_TOKEN` には `terraform@pve!dns-vm=` に続けてトークンのシークレットを入力する。
+PowerShell 7 の場合:
 
-VM ログイン用の公開鍵 `dns-vm.pub` は秘密情報ではない。他の入力値と同じくローカルの `terraform.tfvars` に書く。
+```powershell
+cd terraform\dns-vm
+Copy-Item secrets.ps1.example secrets.ps1
+# secrets.ps1 の <...> を実際の値に置き換える
+
+Start-Service ssh-agent   # 停止している場合。サービスが無効なら管理者で Set-Service ssh-agent -StartupType Manual を先に実行する。
+ssh-add $HOME\.ssh\proxmox-terraform
+. .\secrets.ps1
+```
+
+`PROXMOX_VE_API_TOKEN` には、`terraform@pve!dns-vm=` に続けてトークンのシークレットを書く。
+
+入力値は `terraform.tfvars.example` を `terraform.tfvars` にコピーして書く。VM ログイン用の公開鍵 `dns-vm.pub` は秘密情報ではないため、他の入力値と同じく `terraform.tfvars` に書く。
 
 ## 完了の確認
 
-- [ ] 1 の表の入力値をすべて確認し、ローカルの `terraform.tfvars` に控えた。
+- [ ] 1 の表の入力値をすべて確認し、`terraform/dns-vm/terraform.tfvars` に書いた。
 - [ ] スニペットとイメージの保存先が、それぞれ `snippets` と `import`（または `iso`）を扱う。
 - [ ] VM の固定 IPv4 アドレスが DHCP の配布範囲外で、応答がない。
-- [ ] API トークンを作り、環境変数 `PROXMOX_VE_API_TOKEN` に設定した。
+- [ ] API トークンを作り、`secrets.env` または `secrets.ps1` に書いた。
+- [ ] `proxmox-terraform` の鍵を ssh-agent に読み込ませた。
 - [ ] `terraform` ユーザーに SSH 鍵でログインし、`sudo /usr/sbin/pvesm apiinfo` を実行できた。
 - [ ] VM ログイン用の鍵 `dns-vm` を作った。
