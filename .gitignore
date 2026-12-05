@@ -1,0 +1,9 @@
+# 入力値と秘密情報はローカルにだけ置く。リポジトリを公開しているため、LAN の構成やトークンをコミットしない。
+terraform.tfvars
+*.auto.tfvars
+.env
+
+# Terraform の状態ファイルはローカルに保管してバックアップする。
+.terraform/
+*.tfstate
+*.tfstate.*
