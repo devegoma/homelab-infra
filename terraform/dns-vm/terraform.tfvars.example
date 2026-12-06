@@ -10,7 +10,7 @@ proxmox_node_name = "<ノード名>"
 # VM ディスクのストレージ。`pvesm status` で images を扱うもの（例: local-lvm）。
 vm_datastore_id = "<VM ディスクのストレージ>"
 
-# Ubuntu イメージの保存先。/etc/pve/storage.cfg で import または iso を扱うディレクトリ型（例: local）。
+# Ubuntu イメージの保存先。/etc/pve/storage.cfg で import を扱うディレクトリ型（例: local）。
 image_datastore_id = "<イメージの保存先>"
 
 # Cloud-Init スニペットの保存先。/etc/pve/storage.cfg で snippets を扱うディレクトリ型（例: local）。

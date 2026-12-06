@@ -9,3 +9,8 @@ secrets.ps1
 .terraform/
 *.tfstate
 *.tfstate.*
+
+# 実行計画とクラッシュログには入力値や API の応答が含まれるため、コミットしない。
+*.tfplan
+crash.log
+crash.*.log

@@ -32,17 +32,19 @@ ip route show default
 
 | 入力値 | 確認方法 | Terraform での渡し方（案） |
 | --- | --- | --- |
-| Proxmox VE のバージョン | `pveversion` | 記録のみ |
+| Proxmox VE のバージョン | `pveversion`（8.4 以降が必要） | 記録のみ |
 | 対象ノード名 | `pvesh get /nodes` | `proxmox_node_name` |
 | VM ディスクのストレージ | `pvesm status` で `images` を扱うもの（例: `local-lvm`） | `vm_datastore_id` |
-| Ubuntu イメージの保存先 | `storage.cfg` で `import`（Proxmox VE 8.4 以降）または `iso` を扱うディレクトリ型（例: `local`） | `image_datastore_id` |
+| Ubuntu イメージの保存先 | `storage.cfg` で `import` を扱うディレクトリ型（例: `local`） | `image_datastore_id` |
 | Cloud-Init スニペットの保存先 | `storage.cfg` で `snippets` を扱うディレクトリ型（例: `local`） | `snippets_datastore_id` |
 | ネットワークブリッジ | `ip -br addr show` の `vmbr*`（例: `vmbr0`） | `network_bridge` |
 | Proxmox ホストの管理用 IPv4 アドレス | 管理画面を開いているアドレス | `PROXMOX_VE_ENDPOINT` |
 | VM の固定 IPv4 アドレス（CIDR 表記） | 下の手順で空きを確認する | `vm_ipv4_address` |
 | ゲートウェイ | `ip route show default` の `via` | `vm_ipv4_gateway` |
 
-変数名と、イメージを `import` と `iso` のどちらで取り込むかは、Terraform の構成を実装するときに確定する。
+変数名は、Terraform の構成を実装するときに確定する。
+
+イメージは内容種別 `import` の保存先にダウンロードし、VM のディスクに `import_from` で取り込む。`import` は Proxmox VE 8.4 以降で使える。`iso` の保存先から `file_id` で取り込む方法は使わない。この方法ではプロバイダーが SSH でディスクを取り込むため、「4. SSH 鍵を用意する」で絞った `sudo` の許可では足りない。
 
 ### スニペットとイメージの保存先を有効にする
 
@@ -93,19 +95,34 @@ grep 'ubuntu-24.04-server-cloudimg-amd64.img$' SHA256SUMS
 Terraform 専用のユーザー、ロール、API トークンを作る。Proxmox ホストの root シェルで実行する。
 
 ```sh
+# 1 の表で控えた値を入れる。
+node=<ノード名>
+vm_ds=<VM ディスクのストレージ>
+image_ds=<イメージの保存先>
+snippets_ds=<スニペットの保存先>
+bridge=<ブリッジ名>
+# ゲストエージェントの情報を読む権限。Proxmox VE 8 は VM.Monitor、9 は VM.GuestAgent.Audit（9 で VM.Monitor は廃止）。
+agent_priv=VM.Monitor
+
 pveum user add terraform@pve --comment "Terraform"
 
-pveum role add TerraformDnsVm -privs "Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate Datastore.Audit Sys.Audit Sys.Modify SDN.Audit SDN.Use VM.Allocate VM.Audit VM.Config.CDROM VM.Config.Cloudinit VM.Config.CPU VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt"
+pveum role add TerraformDnsVm -privs "Datastore.Allocate Datastore.AllocateSpace Datastore.AllocateTemplate Datastore.Audit Sys.Audit Sys.AccessNetwork SDN.Audit SDN.Use VM.Allocate VM.Audit VM.Config.CDROM VM.Config.Cloudinit VM.Config.CPU VM.Config.Disk VM.Config.HWType VM.Config.Memory VM.Config.Network VM.Config.Options VM.PowerMgmt $agent_priv"
+
+pveum user token add terraform@pve dns-vm --privsep 1
 
 # 権限を分離したトークンの権限は、ユーザーとトークンに付けた権限の共通部分になる。両方にロールを付ける。
-pveum aclmod / -user terraform@pve -role TerraformDnsVm
-pveum user token add terraform@pve dns-vm --privsep 1
-pveum aclmod / -token 'terraform@pve!dns-vm' -role TerraformDnsVm
+# ロールは / ではなく、VM、対象ノード、使うストレージ、使うブリッジにだけ付ける。
+for path in /vms "/nodes/$node" "/storage/$vm_ds" "/storage/$image_ds" "/storage/$snippets_ds" "/sdn/zones/localnetwork/$bridge"; do
+  pveum acl modify "$path" --users terraform@pve --roles TerraformDnsVm
+  pveum acl modify "$path" --tokens 'terraform@pve!dns-vm' --roles TerraformDnsVm
+done
 ```
 
 `pveum user token add` が表示するシークレットは一度しか表示されない。表示されたらすぐに、「5. 秘密情報を Terraform に渡す」の手順で `secrets.env` または `secrets.ps1` に書く。
 
-ロールの権限は、イメージのダウンロード（`Datastore.AllocateTemplate`、`Sys.Audit`、`Sys.Modify`）、VM の作成と設定（`VM.*`）、ディスクの割り当て（`Datastore.*`）、ブリッジの参照（`SDN.Audit`、`SDN.Use`）に絞った。`bpg/proxmox` プロバイダーの文書にある例は権限が広く、Proxmox VE 9 でしか使えない権限も含むため使わない。実機に適用したときに権限不足の 403 エラーが出たら、エラーに示された権限だけを追加する。
+ロールの権限は、イメージのダウンロード（`Datastore.AllocateTemplate`、`Sys.AccessNetwork`）、VM の作成と設定（`VM.*`）、ディスクの割り当て（`Datastore.*`）、ノードとブリッジの参照（`Sys.Audit`、`SDN.Audit`、`SDN.Use`）、ゲストエージェントの情報の取得（`$agent_priv`）に絞った。`bpg/proxmox` プロバイダーの文書にある例は権限が広く、Proxmox VE 9 でしか使えない権限も含むため使わない。
+
+イメージのダウンロードは、`/` の `Sys.Audit` と `Sys.Modify` でも許可される。ただし `/` に付けた権限はノードの設定変更などにも効くため、ノード単位で付けられる `Sys.AccessNetwork` を使う。同じ理由で、ロールは `/` に付けず、使う場所だけに付けた。実機に適用したときに権限不足の 403 エラーが出たら、エラーに示された権限とパスだけを追加する。
 
 ## 4. SSH 鍵を用意する
 
@@ -146,7 +163,7 @@ chmod 440 /etc/sudoers.d/terraform
 visudo -c
 ```
 
-`qm` や `pvesm` 全体に `sudo` を許可すると root と同等の権限になるため、許可しない。2 行目のパスは `local` ストレージの既定のスニペット保存先である。別のストレージを使う場合は、そのパスに合わせる。
+`qm` や `pvesm` 全体に `sudo` を許可すると root と同等の権限になるため、許可しない。プロバイダーの文書にある `tee /var/lib/vz/*` の許可も、任意のファイルの書き換えにつながるため使わない。2 行目のパスは `local` ストレージの既定のスニペット保存先である。別のストレージを使う場合は、そのパスに合わせる。イメージは `import_from` で API から取り込むため、ディスクの取り込みに `sudo` は使わない。
 
 Terraform を実行する端末から接続を確認する。
 
@@ -190,7 +207,8 @@ ssh-add $HOME\.ssh\proxmox-terraform
 ## 完了の確認
 
 - [ ] 1 の表の入力値をすべて確認し、`terraform/dns-vm/terraform.tfvars` に書いた。
-- [ ] スニペットとイメージの保存先が、それぞれ `snippets` と `import`（または `iso`）を扱う。
+- [ ] Proxmox VE が 8.4 以降である。
+- [ ] スニペットとイメージの保存先が、それぞれ `snippets` と `import` を扱う。
 - [ ] VM の固定 IPv4 アドレスが DHCP の配布範囲外で、応答がない。
 - [ ] API トークンを作り、`secrets.env` または `secrets.ps1` に書いた。
 - [ ] `proxmox-terraform` の鍵を ssh-agent に読み込ませた。
