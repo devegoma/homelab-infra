@@ -1,0 +1,30 @@
+# DNS 用 VM の入力値のテンプレート。
+# このファイルを同じディレクトリに terraform.tfvars としてコピーし、<...> を実際の値に置き換える。
+# terraform.tfvars は .gitignore で除外している。リポジトリを公開しているため、LAN の構成値をコミットしない。
+# 各値の確認方法は docs/dns-vm/prerequisites.md の「1. Proxmox の構成を確認する」を参照する。
+# 変数名は案で、Terraform の構成を実装するとき（#10）に確定する。
+
+# 対象ノード名。Proxmox ホストで `pvesh get /nodes --output-format text` を実行して確認する。
+proxmox_node_name = "<ノード名>"
+
+# VM ディスクのストレージ。`pvesm status` で images を扱うもの（例: local-lvm）。
+vm_datastore_id = "<VM ディスクのストレージ>"
+
+# Ubuntu イメージの保存先。/etc/pve/storage.cfg で import を扱うディレクトリ型（例: local）。
+image_datastore_id = "<イメージの保存先>"
+
+# Cloud-Init スニペットの保存先。/etc/pve/storage.cfg で snippets を扱うディレクトリ型（例: local）。
+snippets_datastore_id = "<スニペットの保存先>"
+
+# ネットワークブリッジ。`ip -br addr show` の vmbr*（例: vmbr0）。
+network_bridge = "<ブリッジ名>"
+
+# VM の固定 IPv4 アドレスを CIDR 表記で書く（例: 192.0.2.53/24）。
+# 光BBユニットの DHCP の配布範囲外で、ping に応答しないアドレスを選ぶ。
+vm_ipv4_address = "<VM の固定 IPv4 アドレス>/<プレフィックス長>"
+
+# ゲートウェイ。Proxmox ホストで `ip route show default` を実行し、via の後のアドレスを書く。
+vm_ipv4_gateway = "<ゲートウェイの IPv4 アドレス>"
+
+# VM ログイン用の公開鍵。~/.ssh/dns-vm.pub の内容を 1 行で書く。公開鍵は秘密情報ではない。
+vm_ssh_public_key = "ssh-ed25519 <公開鍵> dns-vm"
