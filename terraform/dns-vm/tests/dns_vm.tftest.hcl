@@ -71,7 +71,8 @@ run "vm_boots_with_generated_cloud_init" {
   }
 
   assert {
-    condition     = strcontains(proxmox_virtual_environment_file.user_data.source_raw[0].data, var.vm_ssh_public_key)
+    # yamlencode は長い文字列を折り返すため、文字列としてではなく YAML として読んで比べる。
+    condition     = yamldecode(proxmox_virtual_environment_file.user_data.source_raw[0].data).ssh_authorized_keys == [var.vm_ssh_public_key]
     error_message = "Cloud-Init のユーザーデータにログイン用の公開鍵が含まれない。"
   }
 
