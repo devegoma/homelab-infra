@@ -1,0 +1,52 @@
+name: Terraform
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  dns-vm:
+    runs-on: ubuntu-24.04
+    defaults:
+      run:
+        working-directory: terraform/dns-vm
+    # Proxmox の認証情報は渡さない。検査はすべて Proxmox に接続せずに行う。
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+          # console の出力をそのまま加工するため、ラッパーで出力を包まない。
+          terraform_wrapper: false
+
+      - uses: terraform-linters/setup-tflint@v4
+
+      - name: terraform fmt
+        run: terraform fmt -check -recursive
+        working-directory: .
+
+      - name: terraform init
+        run: terraform init -backend=false -input=false
+
+      - name: terraform validate
+        run: terraform validate
+
+      - name: TFLint
+        run: |
+          tflint --init --config "$GITHUB_WORKSPACE/.tflint.hcl"
+          tflint --config "$GITHUB_WORKSPACE/.tflint.hcl"
+
+      - name: terraform test（模擬プロバイダー）
+        run: terraform test
+
+      - name: Cloud-Init 設定のスキーマ検査
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cloud-init
+          echo 'base64encode(local.cloud_init_user_data)' \
+            | terraform console -var-file=tests/ci.tfvars \
+            | tr -d '"' | base64 -d > "$RUNNER_TEMP/user-data.yaml"
+          cloud-init schema --config-file "$RUNNER_TEMP/user-data.yaml"

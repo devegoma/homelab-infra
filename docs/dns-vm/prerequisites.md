@@ -30,7 +30,7 @@ ip -br addr show
 ip route show default
 ```
 
-| 入力値 | 確認方法 | Terraform での渡し方（案） |
+| 入力値 | 確認方法 | Terraform での渡し方 |
 | --- | --- | --- |
 | Proxmox VE のバージョン | `pveversion`（8.4 以降が必要） | 記録のみ |
 | 対象ノード名 | `pvesh get /nodes` | `proxmox_node_name` |
@@ -42,7 +42,7 @@ ip route show default
 | VM の固定 IPv4 アドレス（CIDR 表記） | 下の手順で空きを確認する | `vm_ipv4_address` |
 | ゲートウェイ | `ip route show default` の `via` | `vm_ipv4_gateway` |
 
-変数名は、Terraform の構成を実装するときに確定する。
+変数の定義は `terraform/dns-vm/variables.tf` にある。
 
 イメージは内容種別 `import` の保存先にダウンロードし、VM のディスクに `import_from` で取り込む。`import` は Proxmox VE 8.4 以降で使える。`iso` の保存先から `file_id` で取り込む方法は使わない。この方法ではプロバイダーが SSH でディスクを取り込むため、「4. SSH 鍵を用意する」で絞った `sudo` の許可では足りない。
 
