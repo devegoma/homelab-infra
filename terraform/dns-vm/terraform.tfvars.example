@@ -2,7 +2,7 @@
 # このファイルを同じディレクトリに terraform.tfvars としてコピーし、<...> を実際の値に置き換える。
 # terraform.tfvars は .gitignore で除外している。リポジトリを公開しているため、LAN の構成値をコミットしない。
 # 各値の確認方法は docs/dns-vm/prerequisites.md の「1. Proxmox の構成を確認する」を参照する。
-# 変数名は案で、Terraform の構成を実装するとき（#10）に確定する。
+# 変数の定義は variables.tf にある。
 
 # 対象ノード名。Proxmox ホストで `pvesh get /nodes --output-format text` を実行して確認する。
 proxmox_node_name = "<ノード名>"
